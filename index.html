@@ -1,0 +1,608 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Flowstate — Focus tracking for deep work</title>
+<style>
+  :root{
+    --bg: #07080d;
+    --bg-soft: #0c0d14;
+    --panel: #10111a;
+    --panel-2: #141520;
+    --border: #1f212e;
+    --border-soft: #181a26;
+    --text: #ecedf1;
+    --text-dim: #93949f;
+    --text-faint: #5b5c68;
+    --accent: #5eead4;
+    --accent-2: #818cf8;
+    --accent-soft: rgba(94,234,212,0.1);
+    --accent-line: rgba(94,234,212,0.35);
+  }
+
+  *{ margin:0; padding:0; box-sizing:border-box; }
+  html{ scroll-behavior:smooth; }
+
+  body{
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, sans-serif;
+    line-height:1.6;
+    color:var(--text);
+    background:var(--bg);
+    overflow-x:hidden;
+  }
+
+  .bg-grid{
+    position:fixed; inset:0; z-index:0; pointer-events:none;
+    background-image:
+      linear-gradient(rgba(255,255,255,0.02) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(255,255,255,0.02) 1px, transparent 1px);
+    background-size:46px 46px;
+    mask-image: radial-gradient(ellipse 900px 560px at 50% 0%, black 35%, transparent 75%);
+  }
+
+  .glow-orb{
+    position:fixed; z-index:0; pointer-events:none; border-radius:50%;
+    filter:blur(80px); opacity:0.25;
+  }
+  .glow-1{ width:480px; height:480px; top:-120px; left:-120px; background:var(--accent); }
+  .glow-2{ width:420px; height:420px; top:200px; right:-140px; background:var(--accent-2); }
+
+  .container{ max-width:1080px; margin:0 auto; padding:0 24px; position:relative; z-index:1; }
+  .container-narrow{ max-width:760px; margin:0 auto; padding:0 24px; position:relative; z-index:1; }
+
+  .progress-bar{
+    position:fixed; top:0; left:0; height:2px; width:0%;
+    background:linear-gradient(90deg, var(--accent), var(--accent-2));
+    z-index:1100; transition:width 0.1s ease-out;
+  }
+
+  /* Nav */
+  nav{
+    position:fixed; top:0; left:0; right:0; height:68px;
+    background:rgba(7,8,13,0.72); backdrop-filter:blur(16px) saturate(150%);
+    border-bottom:1px solid var(--border-soft); z-index:1000;
+    display:flex; align-items:center;
+  }
+  nav .container{ display:flex; justify-content:space-between; align-items:center; }
+  nav .logo{ font-size:1.05rem; font-weight:700; color:var(--text); display:flex; align-items:center; gap:9px; letter-spacing:-0.3px; }
+  nav .logo .mark{
+    width:22px; height:22px; border-radius:6px;
+    background:linear-gradient(135deg, var(--accent), var(--accent-2));
+    display:inline-block;
+  }
+  nav .nav-links{ display:flex; align-items:center; gap:6px; }
+  nav a{ color:var(--text-dim); text-decoration:none; padding:9px 15px; font-size:0.88rem; border-radius:7px; transition:color 0.2s, background 0.2s; }
+  nav a:hover{ color:var(--text); background:rgba(255,255,255,0.04); }
+  nav .nav-cta{
+    color:var(--bg) !important; background:var(--accent); font-weight:600; margin-left:6px;
+  }
+  nav .nav-cta:hover{ background:#7ff3df; }
+
+  .reveal{ opacity:0; transform:translateY(22px); transition:opacity 0.7s cubic-bezier(.21,.7,.4,1), transform 0.7s cubic-bezier(.21,.7,.4,1); }
+  .reveal.in{ opacity:1; transform:translateY(0); }
+  .reveal-delay-1{ transition-delay:0.08s; }
+  .reveal-delay-2{ transition-delay:0.16s; }
+  .reveal-delay-3{ transition-delay:0.24s; }
+  .reveal-delay-4{ transition-delay:0.32s; }
+
+  /* Hero */
+  .hero{ padding:188px 0 90px; text-align:center; }
+
+  .badge{
+    display:inline-flex; align-items:center; gap:8px; font-size:0.8rem; color:var(--text-dim);
+    border:1px solid var(--border); background:rgba(255,255,255,0.02);
+    padding:7px 16px; border-radius:24px; margin-bottom:32px;
+  }
+  .badge .new{
+    background:var(--accent-soft); color:var(--accent); font-weight:700; font-size:0.72rem;
+    padding:2px 8px; border-radius:12px; letter-spacing:0.3px;
+  }
+
+  .hero h1{
+    font-size:clamp(2.6rem, 6.5vw, 4.2rem); font-weight:750; letter-spacing:-2px; line-height:1.05;
+    margin-bottom:22px;
+  }
+  .hero h1 .grad{
+    background:linear-gradient(135deg, var(--accent), var(--accent-2));
+    -webkit-background-clip:text; background-clip:text; -webkit-text-fill-color:transparent;
+  }
+
+  .hero p{
+    font-size:1.15rem; color:var(--text-dim); max-width:560px; margin:0 auto 40px;
+  }
+
+  .hero-cta{ display:flex; gap:14px; justify-content:center; flex-wrap:wrap; margin-bottom:64px; }
+
+  .btn{
+    display:inline-flex; align-items:center; gap:8px; padding:14px 28px; border-radius:9px;
+    font-size:0.95rem; font-weight:600; text-decoration:none; cursor:pointer; transition:all 0.2s; border:1px solid transparent;
+  }
+  .btn-primary{ background:var(--accent); color:#04201c; }
+  .btn-primary:hover{ background:#7ff3df; transform:translateY(-2px); box-shadow:0 10px 28px rgba(94,234,212,0.25); }
+  .btn-secondary{ background:var(--panel); color:var(--text); border-color:var(--border); }
+  .btn-secondary:hover{ border-color:var(--accent-line); background:var(--panel-2); }
+
+  .hero-note{ font-size:0.85rem; color:var(--text-faint); margin-top:-50px; margin-bottom:64px; }
+
+  /* Mock app preview */
+  .app-preview{
+    border:1px solid var(--border-soft); border-radius:16px; background:var(--panel);
+    padding:18px; max-width:880px; margin:0 auto;
+    box-shadow:0 40px 100px -20px rgba(0,0,0,0.6);
+  }
+  .app-preview-bar{ display:flex; gap:7px; padding:6px 8px 16px; }
+  .app-preview-bar span{ width:11px; height:11px; border-radius:50%; background:var(--border); }
+  .app-preview-body{
+    display:grid; grid-template-columns:200px 1fr; gap:18px;
+  }
+  .app-sidebar{ display:flex; flex-direction:column; gap:8px; }
+  .app-sidebar .item{
+    padding:9px 12px; border-radius:7px; font-size:0.82rem; color:var(--text-faint);
+    background:transparent;
+  }
+  .app-sidebar .item.active{ background:var(--accent-soft); color:var(--accent); font-weight:600; }
+  .app-main{ background:var(--bg-soft); border-radius:10px; padding:22px; }
+  .app-stat-row{ display:flex; gap:14px; margin-bottom:18px; }
+  .app-stat{ flex:1; background:var(--panel-2); border:1px solid var(--border-soft); border-radius:9px; padding:14px; }
+  .app-stat .v{ font-size:1.4rem; font-weight:700; color:var(--text); }
+  .app-stat .l{ font-size:0.72rem; color:var(--text-faint); margin-top:2px; }
+  .app-bars{ display:flex; align-items:flex-end; gap:8px; height:90px; }
+  .app-bars .bar{ flex:1; background:linear-gradient(180deg, var(--accent-2), var(--accent)); border-radius:4px 4px 0 0; opacity:0.85; }
+
+  /* Sections */
+  section{ padding:110px 0; }
+
+  .section-head{ text-align:center; max-width:600px; margin:0 auto 64px; }
+  .section-tag{ font-size:0.78rem; color:var(--accent); letter-spacing:1.5px; text-transform:uppercase; font-weight:700; margin-bottom:14px; display:block; }
+  .section-title{ font-size:2.1rem; font-weight:700; letter-spacing:-0.8px; margin-bottom:14px; }
+  .section-sub{ color:var(--text-dim); font-size:1.02rem; }
+
+  /* Problem/solution */
+  .compare-grid{ display:grid; grid-template-columns:1fr 1fr; gap:24px; }
+  .compare-card{ border-radius:14px; padding:32px; border:1px solid var(--border-soft); }
+  .compare-card.before{ background:var(--panel); }
+  .compare-card.after{ background:var(--panel); border-color:var(--accent-line); }
+  .compare-card .tag{ font-size:0.78rem; font-weight:700; letter-spacing:0.5px; margin-bottom:18px; display:inline-block; padding:4px 12px; border-radius:14px; }
+  .compare-card.before .tag{ background:rgba(248,113,113,0.1); color:#f87171; }
+  .compare-card.after .tag{ background:var(--accent-soft); color:var(--accent); }
+  .compare-card ul{ list-style:none; display:flex; flex-direction:column; gap:14px; }
+  .compare-card li{ color:var(--text-dim); font-size:0.95rem; display:flex; gap:10px; align-items:flex-start; }
+  .compare-card li::before{ content:'—'; color:var(--text-faint); flex-shrink:0; }
+  .compare-card.after li::before{ content:'✓'; color:var(--accent); font-weight:700; }
+
+  /* Features */
+  .features-grid{ display:grid; grid-template-columns:repeat(3, 1fr); gap:1px; background:var(--border-soft); border:1px solid var(--border-soft); border-radius:14px; overflow:hidden; }
+  .feature-card{ background:var(--panel); padding:34px 28px; transition:background 0.25s; }
+  .feature-card:hover{ background:var(--panel-2); }
+  .feature-icon{
+    width:38px; height:38px; border-radius:9px; background:var(--accent-soft); color:var(--accent);
+    display:flex; align-items:center; justify-content:center; font-weight:700; font-size:1rem; margin-bottom:18px;
+  }
+  .feature-card h3{ font-size:1.08rem; font-weight:650; margin-bottom:10px; }
+  .feature-card p{ color:var(--text-dim); font-size:0.92rem; line-height:1.65; }
+
+  /* How it works */
+  .steps{ display:grid; grid-template-columns:repeat(3, 1fr); gap:32px; position:relative; }
+  .step{ text-align:left; position:relative; }
+  .step-num{
+    width:40px; height:40px; border-radius:50%; border:1px solid var(--border);
+    display:flex; align-items:center; justify-content:center; font-weight:700; color:var(--text-dim);
+    margin-bottom:20px; font-size:0.95rem;
+  }
+  .step h4{ font-size:1.05rem; font-weight:650; margin-bottom:8px; }
+  .step p{ color:var(--text-dim); font-size:0.9rem; line-height:1.6; }
+
+  /* Testimonial */
+  .testimonial-grid{ display:grid; grid-template-columns:repeat(3, 1fr); gap:20px; }
+  .testimonial-card{ background:var(--panel); border:1px solid var(--border-soft); border-radius:14px; padding:28px; }
+  .testimonial-card .stars{ color:var(--accent); font-size:0.85rem; margin-bottom:16px; letter-spacing:2px; }
+  .testimonial-card p{ color:var(--text-dim); font-size:0.92rem; line-height:1.65; margin-bottom:20px; }
+  .testimonial-author{ display:flex; align-items:center; gap:10px; }
+  .testimonial-avatar{
+    width:34px; height:34px; border-radius:50%; background:linear-gradient(135deg, var(--accent), var(--accent-2));
+    flex-shrink:0;
+  }
+  .testimonial-author .name{ font-size:0.85rem; font-weight:600; color:var(--text); }
+  .testimonial-author .role{ font-size:0.78rem; color:var(--text-faint); }
+
+  /* Pricing */
+  .pricing-grid{ display:grid; grid-template-columns:repeat(3, 1fr); gap:20px; align-items:stretch; }
+  .price-card{ background:var(--panel); border:1px solid var(--border-soft); border-radius:16px; padding:32px; display:flex; flex-direction:column; }
+  .price-card.featured{ border-color:var(--accent-line); background:var(--panel-2); position:relative; }
+  .price-card.featured::before{
+    content:'Most popular'; position:absolute; top:-12px; left:50%; transform:translateX(-50%);
+    background:var(--accent); color:#04201c; font-size:0.7rem; font-weight:700; padding:4px 14px; border-radius:12px; letter-spacing:0.3px;
+  }
+  .price-card h3{ font-size:1.05rem; font-weight:650; margin-bottom:6px; }
+  .price-card .price-desc{ color:var(--text-faint); font-size:0.85rem; margin-bottom:24px; }
+  .price-card .price{ font-size:2.4rem; font-weight:750; margin-bottom:4px; }
+  .price-card .price span{ font-size:0.95rem; color:var(--text-faint); font-weight:500; }
+  .price-card .price-period{ color:var(--text-faint); font-size:0.82rem; margin-bottom:28px; }
+  .price-card ul{ list-style:none; display:flex; flex-direction:column; gap:12px; margin-bottom:28px; flex-grow:1; }
+  .price-card li{ font-size:0.88rem; color:var(--text-dim); display:flex; gap:9px; align-items:flex-start; }
+  .price-card li::before{ content:'✓'; color:var(--accent); font-weight:700; flex-shrink:0; }
+  .price-card .btn{ width:100%; justify-content:center; }
+
+  /* FAQ */
+  .faq-item{ border-bottom:1px solid var(--border-soft); padding:22px 0; cursor:pointer; }
+  .faq-item:first-child{ border-top:1px solid var(--border-soft); }
+  .faq-q{ display:flex; justify-content:space-between; align-items:center; font-weight:600; font-size:0.98rem; }
+  .faq-q .plus{ color:var(--text-faint); font-size:1.2rem; transition:transform 0.25s; flex-shrink:0; margin-left:16px; }
+  .faq-item.open .faq-q .plus{ transform:rotate(45deg); color:var(--accent); }
+  .faq-a{ max-height:0; overflow:hidden; transition:max-height 0.3s ease, opacity 0.3s ease; opacity:0; }
+  .faq-item.open .faq-a{ max-height:200px; opacity:1; margin-top:14px; }
+  .faq-a p{ color:var(--text-dim); font-size:0.9rem; line-height:1.65; }
+
+  /* Final CTA */
+  .final-cta{
+    background:var(--panel); border:1px solid var(--border-soft); border-radius:20px;
+    padding:72px 48px; text-align:center; position:relative; overflow:hidden;
+  }
+  .final-cta::before{
+    content:''; position:absolute; top:-60%; left:50%; width:700px; height:400px;
+    background:radial-gradient(ellipse, rgba(94,234,212,0.1), transparent 70%); transform:translateX(-50%); pointer-events:none;
+  }
+  .final-cta h2{ font-size:2.1rem; font-weight:700; margin-bottom:14px; position:relative; letter-spacing:-0.6px; }
+  .final-cta p{ color:var(--text-dim); margin-bottom:32px; position:relative; }
+  .final-cta .hero-cta{ margin-bottom:0; }
+
+  /* Footer */
+  footer{ border-top:1px solid var(--border-soft); padding:44px 0; }
+  footer .container{ display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:16px; }
+  footer .f-logo{ font-weight:700; color:var(--text); font-size:0.95rem; }
+  footer .f-links{ display:flex; gap:24px; }
+  footer a{ color:var(--text-faint); text-decoration:none; font-size:0.85rem; transition:color 0.2s; }
+  footer a:hover{ color:var(--text-dim); }
+
+  @media (max-width:860px){
+    .compare-grid, .features-grid, .steps, .testimonial-grid, .pricing-grid{ grid-template-columns:1fr; }
+    .app-preview-body{ grid-template-columns:1fr; }
+    .app-sidebar{ display:none; }
+  }
+
+  @media (max-width:640px){
+    .hero{ padding:150px 0 60px; }
+    .hero h1{ font-size:2.2rem; }
+    nav .nav-links a:not(.nav-cta){ display:none; }
+    section{ padding:72px 0; }
+    .final-cta{ padding:48px 24px; }
+    footer .container{ flex-direction:column; text-align:center; }
+  }
+</style>
+</head>
+<body>
+
+<div class="bg-grid"></div>
+<div class="glow-orb glow-1"></div>
+<div class="glow-orb glow-2"></div>
+<div class="progress-bar" id="progressBar"></div>
+
+<nav>
+  <div class="container">
+    <div class="logo"><span class="mark"></span>Flowstate</div>
+    <div class="nav-links">
+      <a href="#features">Features</a>
+      <a href="#how">How it works</a>
+      <a href="#pricing">Pricing</a>
+      <a href="#faq">FAQ</a>
+      <a href="#pricing" class="nav-cta">Get started</a>
+    </div>
+  </div>
+</nav>
+
+<header class="hero">
+  <div class="container">
+    <div class="badge reveal"><span class="new">New</span> Weekly focus reports just launched</div>
+    <h1 class="reveal reveal-delay-1">Track your focus.<br>Protect your <span class="grad">deep work.</span></h1>
+    <p class="reveal reveal-delay-2">
+      Flowstate shows you exactly where your time and attention go —
+      then helps you build a schedule your focus can actually survive.
+    </p>
+    <div class="hero-cta reveal reveal-delay-3">
+      <a href="#pricing" class="btn btn-primary">Start free trial</a>
+      <a href="#how" class="btn btn-secondary">See how it works</a>
+    </div>
+  </div>
+  <div class="container reveal reveal-delay-4">
+    <p class="hero-note">No credit card required · 14-day free trial</p>
+    <div class="app-preview">
+      <div class="app-preview-bar"><span></span><span></span><span></span></div>
+      <div class="app-preview-body">
+        <div class="app-sidebar">
+          <div class="item active">Overview</div>
+          <div class="item">Focus sessions</div>
+          <div class="item">Reports</div>
+          <div class="item">Integrations</div>
+          <div class="item">Settings</div>
+        </div>
+        <div class="app-main">
+          <div class="app-stat-row">
+            <div class="app-stat"><div class="v">4h 12m</div><div class="l">Deep focus today</div></div>
+            <div class="app-stat"><div class="v">87%</div><div class="l">Weekly goal</div></div>
+            <div class="app-stat"><div class="v">12</div><div class="l">Sessions this week</div></div>
+          </div>
+          <div class="app-bars">
+            <div class="bar" style="height:40%"></div>
+            <div class="bar" style="height:65%"></div>
+            <div class="bar" style="height:50%"></div>
+            <div class="bar" style="height:85%"></div>
+            <div class="bar" style="height:70%"></div>
+            <div class="bar" style="height:95%"></div>
+            <div class="bar" style="height:55%"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</header>
+
+<section class="problem">
+  <div class="container">
+    <div class="section-head">
+      <span class="section-tag reveal">The problem</span>
+      <h2 class="section-title reveal">Your calendar is full. Your focus isn't.</h2>
+      <p class="section-sub reveal">Most productivity tools track tasks. They don't track what actually happens to your attention.</p>
+    </div>
+    <div class="compare-grid">
+      <div class="compare-card before reveal">
+        <span class="tag">WITHOUT FLOWSTATE</span>
+        <ul>
+          <li>Notifications break every focus block</li>
+          <li>No idea where your hours actually went</li>
+          <li>Meetings eat into your best working time</li>
+          <li>Burnout sneaks up with no warning signs</li>
+        </ul>
+      </div>
+      <div class="compare-card after reveal reveal-delay-1">
+        <span class="tag">WITH FLOWSTATE</span>
+        <ul>
+          <li>Automatic focus-session detection</li>
+          <li>Clear weekly reports on where time goes</li>
+          <li>Smart scheduling protects deep work blocks</li>
+          <li>Early signals before burnout hits</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="features">
+  <div class="container">
+    <div class="section-head">
+      <span class="section-tag reveal">Features</span>
+      <h2 class="section-title reveal">Everything you need to protect your time</h2>
+      <p class="section-sub reveal">Built for people who do their best work in long, uninterrupted blocks.</p>
+    </div>
+    <div class="features-grid">
+      <div class="feature-card reveal">
+        <div class="feature-icon">①</div>
+        <h3>Automatic tracking</h3>
+        <p>Flowstate detects focus sessions in the background — no manual timers, no friction.</p>
+      </div>
+      <div class="feature-card reveal reveal-delay-1">
+        <div class="feature-icon">②</div>
+        <h3>Weekly reports</h3>
+        <p>A clear breakdown of deep work, meetings, and distractions — delivered every Monday.</p>
+      </div>
+      <div class="feature-card reveal reveal-delay-2">
+        <div class="feature-icon">③</div>
+        <h3>Smart scheduling</h3>
+        <p>Flowstate blocks time on your calendar automatically, based on your real focus patterns.</p>
+      </div>
+      <div class="feature-card reveal reveal-delay-3">
+        <div class="feature-icon">④</div>
+        <h3>Distraction alerts</h3>
+        <p>Gentle nudges when context-switching spikes — before it derails your whole day.</p>
+      </div>
+      <div class="feature-card reveal reveal-delay-4">
+        <div class="feature-icon">⑤</div>
+        <h3>Team insights</h3>
+        <p>See aggregated, anonymized focus trends across your team without micromanaging anyone.</p>
+      </div>
+      <div class="feature-card reveal">
+        <div class="feature-icon">⑥</div>
+        <h3>Integrations</h3>
+        <p>Connects with your calendar, Slack, and the tools you already use — set up in minutes.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="how">
+  <div class="container">
+    <div class="section-head">
+      <span class="section-tag reveal">How it works</span>
+      <h2 class="section-title reveal">Up and running in three steps</h2>
+    </div>
+    <div class="steps">
+      <div class="step reveal">
+        <div class="step-num">1</div>
+        <h4>Connect your calendar</h4>
+        <p>Flowstate links to your existing calendar and tools in under two minutes — no setup calls needed.</p>
+      </div>
+      <div class="step reveal reveal-delay-1">
+        <div class="step-num">2</div>
+        <h4>Work as usual</h4>
+        <p>Focus sessions are detected automatically in the background while you work normally.</p>
+      </div>
+      <div class="step reveal reveal-delay-2">
+        <div class="step-num">3</div>
+        <h4>Get weekly insights</h4>
+        <p>Every Monday, see exactly where your time went last week — and what to protect next week.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="testimonials">
+  <div class="container">
+    <div class="section-head">
+      <span class="section-tag reveal">What people say</span>
+      <h2 class="section-title reveal">Trusted by focused teams</h2>
+    </div>
+    <div class="testimonial-grid">
+      <div class="testimonial-card reveal">
+        <div class="stars">★★★★★</div>
+        <p>I finally have proof of where my afternoons disappear to. Cut my meeting load by a third in the first month.</p>
+        <div class="testimonial-author">
+          <div class="testimonial-avatar"></div>
+          <div><div class="name">Product lead</div><div class="role">Series A startup</div></div>
+        </div>
+      </div>
+      <div class="testimonial-card reveal reveal-delay-1">
+        <div class="stars">★★★★★</div>
+        <p>The weekly report became the thing my whole team actually looks forward to on Mondays.</p>
+        <div class="testimonial-author">
+          <div class="testimonial-avatar"></div>
+          <div><div class="name">Engineering manager</div><div class="role">Remote-first team</div></div>
+        </div>
+      </div>
+      <div class="testimonial-card reveal reveal-delay-2">
+        <div class="stars">★★★★★</div>
+        <p>Setup took five minutes and it's been quietly running ever since. Exactly what I wanted.</p>
+        <div class="testimonial-author">
+          <div class="testimonial-avatar"></div>
+          <div><div class="name">Freelance designer</div><div class="role">Independent</div></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="pricing">
+  <div class="container">
+    <div class="section-head">
+      <span class="section-tag reveal">Pricing</span>
+      <h2 class="section-title reveal">Simple pricing, no surprises</h2>
+      <p class="section-sub reveal">Start free. Upgrade only when you need more.</p>
+    </div>
+    <div class="pricing-grid">
+      <div class="price-card reveal">
+        <h3>Starter</h3>
+        <p class="price-desc">For individuals getting started</p>
+        <div class="price">$0</div>
+        <div class="price-period">forever</div>
+        <ul>
+          <li>Automatic focus tracking</li>
+          <li>Basic weekly summary</li>
+          <li>1 calendar integration</li>
+        </ul>
+        <a href="#" class="btn btn-secondary">Get started</a>
+      </div>
+      <div class="price-card featured reveal reveal-delay-1">
+        <h3>Pro</h3>
+        <p class="price-desc">For people serious about deep work</p>
+        <div class="price">$12<span>/mo</span></div>
+        <div class="price-period">billed monthly</div>
+        <ul>
+          <li>Everything in Starter</li>
+          <li>Smart scheduling</li>
+          <li>Distraction alerts</li>
+          <li>Unlimited integrations</li>
+          <li>Priority support</li>
+        </ul>
+        <a href="#" class="btn btn-primary">Start free trial</a>
+      </div>
+      <div class="price-card reveal reveal-delay-2">
+        <h3>Team</h3>
+        <p class="price-desc">For teams that protect focus together</p>
+        <div class="price">$9<span>/user/mo</span></div>
+        <div class="price-period">billed annually</div>
+        <ul>
+          <li>Everything in Pro</li>
+          <li>Team insights dashboard</li>
+          <li>Admin controls</li>
+          <li>SSO</li>
+        </ul>
+        <a href="#" class="btn btn-secondary">Talk to sales</a>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="faq">
+  <div class="container-narrow">
+    <div class="section-head">
+      <span class="section-tag reveal">FAQ</span>
+      <h2 class="section-title reveal">Questions, answered</h2>
+    </div>
+    <div class="faq-list reveal">
+      <div class="faq-item">
+        <div class="faq-q">Does Flowstate track what I'm working on?<span class="plus">+</span></div>
+        <div class="faq-a"><p>No. Flowstate only detects focus vs. fragmented time — not app content, keystrokes, or screenshots. Privacy by design.</p></div>
+      </div>
+      <div class="faq-item">
+        <div class="faq-q">Can I cancel anytime?<span class="plus">+</span></div>
+        <div class="faq-a"><p>Yes, with one click from your account settings. No retention calls, no hoops.</p></div>
+      </div>
+      <div class="faq-item">
+        <div class="faq-q">Does it work with my calendar?<span class="plus">+</span></div>
+        <div class="faq-a"><p>Flowstate connects with Google Calendar and Outlook out of the box, with more integrations on the way.</p></div>
+      </div>
+      <div class="faq-item">
+        <div class="faq-q">Is there a team plan?<span class="plus">+</span></div>
+        <div class="faq-a"><p>Yes — the Team plan adds aggregated, anonymized insights so managers can spot burnout risk without monitoring individuals.</p></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="container">
+    <div class="final-cta reveal">
+      <h2>Start protecting your focus today</h2>
+      <p>Join the free trial — no credit card required.</p>
+      <div class="hero-cta">
+        <a href="#" class="btn btn-primary">Start free trial</a>
+        <a href="#" class="btn btn-secondary">Book a demo</a>
+      </div>
+    </div>
+  </div>
+</section>
+
+<footer>
+  <div class="container">
+    <div class="f-logo">Flowstate</div>
+    <div class="f-links">
+      <a href="#features">Features</a>
+      <a href="#pricing">Pricing</a>
+      <a href="#faq">FAQ</a>
+      <a href="mailto:danakozak54@gmail.com">Contact</a>
+    </div>
+    <div style="color:var(--text-faint); font-size:0.82rem;">&copy; 2026 Flowstate</div>
+  </div>
+</footer>
+
+<script>
+  const progressBar = document.getElementById('progressBar');
+  function updateProgress(){
+    const scrolled = window.scrollY;
+    const height = document.documentElement.scrollHeight - window.innerHeight;
+    const pct = height > 0 ? (scrolled / height) * 100 : 0;
+    progressBar.style.width = pct + '%';
+  }
+  window.addEventListener('scroll', updateProgress, { passive:true });
+  updateProgress();
+
+  const revealEls = document.querySelectorAll('.reveal');
+  const observer = new IntersectionObserver((entries) => {
+    entries.forEach(entry => {
+      if(entry.isIntersecting){
+        entry.target.classList.add('in');
+        observer.unobserve(entry.target);
+      }
+    });
+  }, { threshold: 0.12, rootMargin: '0px 0px -40px 0px' });
+  revealEls.forEach(el => observer.observe(el));
+
+  document.querySelectorAll('.faq-item').forEach(item => {
+    item.querySelector('.faq-q').addEventListener('click', () => {
+      const isOpen = item.classList.contains('open');
+      document.querySelectorAll('.faq-item.open').forEach(i => i.classList.remove('open'));
+      if(!isOpen) item.classList.add('open');
+    });
+  });
+</script>
+</body>
+</html>
